@@ -1,0 +1,1309 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>活動線上簽到簽退系統</title>
+    
+    <!-- 1. 字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- 2. Tailwind CSS (UI) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Noto Sans TC"', 'sans-serif'] },
+                    colors: {
+                        neon: {
+                            blue: '#00f3ff',
+                            pink: '#ff00ff',
+                            green: '#0aff00',
+                            purple: '#bd00ff',
+                            dark: '#050510', 
+                            panel: '#1a1a2e'
+                        }
+                    },
+                    backgroundImage: {
+                        'tech-gradient': 'radial-gradient(circle at 50% 0%, #1a1a2e 0%, #050510 100%)',
+                        'grid-pattern': "linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px)"
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- 3. Icon Library -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- 4. Excel 處理 (SheetJS) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <!-- 5. QR Code 生成 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        body { 
+            background-color: #050510; 
+            background-image: radial-gradient(circle at 50% -20%, #1c1c35 0%, #050510 80%);
+            color: #e2e8f0; 
+            min-height: 100vh;
+        }
+        
+        /* 背景網格線條效果 */
+        .bg-grid {
+            background-size: 40px 40px;
+            background-image: linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+        }
+
+        .neon-text { text-shadow: 0 0 8px rgba(0, 243, 255, 0.6); }
+        .neon-text-pink { text-shadow: 0 0 8px rgba(255, 0, 255, 0.6); }
+        .neon-text-green { text-shadow: 0 0 8px rgba(10, 255, 0, 0.6); }
+
+        .glass-panel { 
+            background: rgba(20, 20, 35, 0.7); 
+            border: 1px solid rgba(255, 255, 255, 0.08); 
+            backdrop-filter: blur(12px); 
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+        }
+        
+        /* 表格優化 */
+        .tech-table thead th {
+            background: rgba(30, 30, 50, 0.9);
+            border-bottom: 2px solid #00f3ff;
+            color: #00f3ff;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-shadow: 0 0 5px rgba(0, 243, 255, 0.3);
+        }
+        
+        .tech-table tbody tr {
+            transition: all 0.2s ease;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        
+        /* 隔行變色 */
+        .tech-table tbody tr:nth-child(even) {
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+
+        .tech-table tbody tr:hover {
+            background-color: rgba(0, 243, 255, 0.1);
+            box-shadow: inset 2px 0 0 #00f3ff; 
+        }
+
+        /* 狀態標籤 */
+        .status-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            letter-spacing: 0.025em;
+        }
+        .badge-green { background: rgba(10, 255, 0, 0.15); color: #0aff00; border: 1px solid rgba(10, 255, 0, 0.3); box-shadow: 0 0 8px rgba(10, 255, 0, 0.2); }
+        .badge-red { background: rgba(255, 50, 50, 0.15); color: #ff5555; border: 1px solid rgba(255, 50, 50, 0.3); }
+        .badge-yellow { background: rgba(255, 200, 0, 0.15); color: #ffcc00; border: 1px solid rgba(255, 200, 0, 0.3); }
+        .badge-gray { background: rgba(100, 100, 100, 0.2); color: #aaa; border: 1px solid rgba(100, 100, 100, 0.3); }
+
+        /* Loading Spinner */
+        .loader { border: 3px solid rgba(255,255,255,0.1); border-top: 3px solid #00f3ff; border-radius: 50%; width: 40px; height: 40px; animation: spin 0.8s linear infinite; box-shadow: 0 0 15px rgba(0, 243, 255, 0.4); }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0a0a12; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #00f3ff; }
+    </style>
+</head>
+<body class="bg-grid">
+
+    <!-- 全域載入遮罩 -->
+    <div id="global-loader" class="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-90 hidden backdrop-blur-sm">
+        <div class="flex flex-col items-center">
+            <div class="loader mb-4"></div>
+            <div class="text-neon-blue font-mono tracking-widest animate-pulse">SYSTEM LOADING</div>
+        </div>
+    </div>
+
+    <!-- ================= 導覽列 ================= -->
+    <nav id="main-nav" class="border-b border-gray-800 bg-black/40 backdrop-blur-md sticky top-0 z-40 hidden">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center">
+                    <span class="text-xl font-bold text-white tracking-wider mr-8 flex items-center group cursor-default">
+                        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-neon-blue to-blue-600 flex items-center justify-center mr-3 shadow-[0_0_10px_rgba(0,243,255,0.5)] group-hover:shadow-[0_0_20px_rgba(0,243,255,0.8)] transition">
+                            <i class="fa-solid fa-fingerprint text-black"></i>
+                        </div>
+                        <span class="bg-clip-text text-transparent bg-gradient-to-r from-white to-gray-400">活動線上簽到簽退系統</span>
+                    </span>
+                    <div class="hidden md:block">
+                        <div class="flex items-baseline space-x-2">
+                            <button onclick="router.navigate('dashboard')" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-gray-300 hover:text-white hover:bg-white/10 transition border border-transparent hover:border-white/20">
+                                <i class="fa-solid fa-list-check mr-2 text-neon-green"></i>辦理中活動
+                            </button>
+                            <button onclick="ui.checkAdminAndNavigate()" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-gray-300 hover:text-white hover:bg-white/10 transition border border-transparent hover:border-white/20">
+                                <i class="fa-solid fa-gear mr-2 text-neon-pink"></i>管理後台
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <button onclick="configManager.showSettings()" class="text-gray-400 hover:text-neon-blue transition p-2 rounded-full hover:bg-white/5">
+                        <i class="fa-solid fa-sliders text-lg"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <!-- Mobile Menu -->
+        <div class="md:hidden flex justify-around py-3 border-t border-gray-800 bg-black/60 backdrop-blur-xl">
+            <button onclick="router.navigate('dashboard')" class="flex flex-col items-center text-xs text-gray-300 hover:text-neon-blue">
+                <i class="fa-solid fa-list-check text-lg mb-1"></i>辦理中
+            </button>
+            <button onclick="ui.checkAdminAndNavigate()" class="flex flex-col items-center text-xs text-gray-300 hover:text-neon-pink">
+                <i class="fa-solid fa-gear text-lg mb-1"></i>管理
+            </button>
+        </div>
+    </nav>
+
+    <!-- ================= 主要內容區 ================= -->
+    <main class="flex-grow container mx-auto px-4 py-8 relative max-w-7xl">
+
+        <!-- 0. 歡迎/設定引導頁 (如果未設定 Firebase) -->
+        <div id="view-setup-guide" class="view-section hidden h-full flex flex-col items-center justify-center pt-20">
+            <div class="text-center space-y-8 max-w-lg relative z-10">
+                <div class="absolute -top-20 -left-20 w-64 h-64 bg-neon-blue/20 rounded-full blur-3xl -z-10"></div>
+                <div class="absolute -bottom-20 -right-20 w-64 h-64 bg-neon-pink/20 rounded-full blur-3xl -z-10"></div>
+                
+                <h1 class="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-neon-blue via-white to-neon-pink drop-shadow-lg">
+                    Event System
+                </h1>
+                <p class="text-gray-300 text-lg border-l-2 border-neon-blue pl-4 text-left">
+                    歡迎使用活動管理系統。<br>
+                    <span class="text-sm text-gray-500">System Status: Waiting for connection...</span>
+                </p>
+                <div class="flex flex-col space-y-4 w-full pt-4">
+                    <button onclick="document.getElementById('modal-help').classList.remove('hidden')" class="group relative w-full py-4 rounded-xl border border-neon-blue/50 text-neon-blue hover:bg-neon-blue/10 transition overflow-hidden">
+                        <span class="relative z-10 font-bold text-xl"><i class="fa-regular fa-circle-question mr-2"></i> [說明] 如何設定 Firebase</span>
+                    </button>
+                    <button onclick="configManager.showSettings()" class="w-full py-4 rounded-xl bg-gradient-to-r from-neon-blue to-blue-600 text-black hover:from-cyan-300 hover:to-blue-500 transition font-bold text-xl shadow-[0_0_20px_rgba(0,243,255,0.3)] hover:shadow-[0_0_30px_rgba(0,243,255,0.5)] transform hover:-translate-y-1">
+                        <i class="fa-solid fa-plug mr-2"></i> [設定] 設定 Firebase 連線
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 1. 辦理中活動 (Dashboard) -->
+        <div id="view-dashboard" class="view-section hidden space-y-8">
+            <div class="flex justify-between items-end border-b border-gray-800 pb-4">
+                <div>
+                    <h2 class="text-3xl font-bold text-white flex items-center">
+                        <span class="w-1.5 h-8 bg-neon-green mr-3 rounded-full shadow-[0_0_10px_#0aff00]"></span>
+                        辦理中活動
+                    </h2>
+                    <p class="text-gray-400 text-sm mt-1 ml-4">Current Active Events</p>
+                </div>
+                <div id="dashboard-stats" class="bg-gray-800/50 px-4 py-2 rounded-lg border border-neon-green/30 text-neon-green font-mono font-bold shadow-[0_0_10px_rgba(10,255,0,0.1)]">
+                    <!-- JS 插入統計 -->
+                </div>
+            </div>
+            <div id="active-events-list" class="grid gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+                <!-- 動態生成的活動卡片 -->
+            </div>
+        </div>
+
+        <!-- 2. 管理界面 (Management) -->
+        <div id="view-management" class="view-section hidden space-y-8">
+            <div class="flex space-x-6 border-b border-gray-800">
+                <button onclick="ui.toggleManageTab('create')" id="tab-create" class="px-4 py-3 text-lg font-bold border-b-2 transition-colors focus:outline-none flex items-center gap-2">
+                    <i class="fa-solid fa-plus-circle"></i> 新增活動
+                </button>
+                <button onclick="ui.toggleManageTab('history')" id="tab-history" class="px-4 py-3 text-lg font-bold border-b-2 transition-colors focus:outline-none flex items-center gap-2">
+                    <i class="fa-solid fa-clock-rotate-left"></i> 歷史活動記錄
+                </button>
+            </div>
+
+            <!-- Tab: 新增活動 -->
+            <div id="manage-create" class="space-y-6 max-w-3xl mx-auto glass-panel p-8 rounded-2xl border-t-4 border-neon-blue shadow-2xl">
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div class="space-y-2">
+                        <label class="block text-sm font-bold text-neon-blue uppercase tracking-wider">活動名稱</label>
+                        <input type="text" id="new-event-name" class="w-full bg-black/40 border border-gray-600 rounded-lg p-3 text-white focus:border-neon-blue focus:ring-1 focus:ring-neon-blue outline-none transition placeholder-gray-600" placeholder="例如：2025年度全員大會">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="block text-sm font-bold text-neon-blue uppercase tracking-wider">活動日期</label>
+                        <input type="date" id="new-event-date" class="w-full bg-black/40 border border-gray-600 rounded-lg p-3 text-white outline-none focus:border-neon-blue transition">
+                    </div>
+                </div>
+                
+                <div class="space-y-2">
+                    <div class="flex justify-between items-end">
+                        <label class="block text-sm font-bold text-neon-blue uppercase tracking-wider">學員姓名名單</label>
+                        <button onclick="document.getElementById('excel-upload').click()" class="text-xs bg-green-900/30 text-green-400 border border-green-700 hover:bg-green-800/50 px-3 py-1 rounded transition flex items-center">
+                            <i class="fa-solid fa-file-excel mr-1"></i> 上傳 Excel 匯入
+                        </button>
+                        <input type="file" id="excel-upload" accept=".xlsx, .xls" class="hidden" onchange="eventManager.handleExcelUpload(this)">
+                    </div>
+                    <textarea id="new-event-students" rows="8" class="w-full bg-black/40 border border-gray-600 rounded-lg p-4 text-white font-mono text-sm outline-none focus:border-neon-blue transition" placeholder="請輸入學員姓名...&#10;張三&#10;李四&#10;王五&#10;(一行一個，或使用上方按鈕匯入 Excel，第一欄為姓名)"></textarea>
+                    <p class="text-xs text-gray-500 text-right">* 系統將自動產生序號</p>
+                </div>
+                
+                <button onclick="eventManager.createEvent()" class="w-full bg-gradient-to-r from-neon-blue to-blue-600 text-black font-bold py-4 rounded-xl hover:from-cyan-300 hover:to-blue-500 transition shadow-[0_0_15px_rgba(0,243,255,0.4)] transform hover:-translate-y-0.5">
+                    <i class="fa-solid fa-rocket mr-2"></i> 建立活動
+                </button>
+            </div>
+
+            <!-- Tab: 歷史活動 -->
+            <div id="manage-history" class="hidden space-y-4">
+                <div class="flex justify-end">
+                    <span id="history-stats" class="bg-gray-800 px-3 py-1 rounded-full text-xs text-gray-400 font-mono border border-gray-700">
+                        <!-- JS 插入歷史統計 -->
+                    </span>
+                </div>
+                <div id="history-list" class="space-y-3">
+                    <!-- 歷史列表 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 簽到簽退入口 (Event Portal) -->
+        <div id="view-event-detail" class="view-section hidden space-y-6">
+            <!-- Header Card -->
+            <div class="glass-panel p-6 rounded-2xl relative overflow-hidden group">
+                <div class="absolute top-0 right-0 w-64 h-64 bg-neon-blue/5 rounded-full blur-3xl -z-10 group-hover:bg-neon-blue/10 transition duration-700"></div>
+                
+                <button onclick="router.back()" class="absolute left-6 top-6 text-gray-400 hover:text-white transition flex items-center group/btn">
+                    <div class="w-8 h-8 rounded-full bg-gray-800 flex items-center justify-center mr-2 group-hover/btn:bg-gray-700">
+                        <i class="fa-solid fa-arrow-left"></i>
+                    </div>
+                    返回
+                </button>
+
+                <div class="text-center mt-8 mb-4">
+                    <h2 id="portal-event-name" class="text-4xl font-black text-white neon-text mb-2 tracking-wide">活動名稱</h2>
+                    <div class="inline-flex items-center space-x-2 text-gray-400 bg-black/30 px-4 py-1 rounded-full border border-gray-700">
+                        <i class="fa-regular fa-calendar"></i>
+                        <span id="portal-event-date">2023-01-01</span>
+                    </div>
+                </div>
+                
+                <!-- 統計 Dashboard -->
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mt-8">
+                    <div class="bg-gray-800/60 p-4 rounded-xl border border-gray-700 text-center backdrop-blur-sm">
+                        <div class="text-gray-500 text-xs uppercase font-bold tracking-wider mb-1">總人數</div>
+                        <div id="portal-count" class="text-2xl font-black text-white font-mono">0</div>
+                    </div>
+                    <div class="bg-yellow-900/20 p-4 rounded-xl border border-yellow-700/30 text-center backdrop-blur-sm">
+                        <div class="text-yellow-500 text-xs uppercase font-bold tracking-wider mb-1">已簽到</div>
+                        <div id="portal-in-count" class="text-2xl font-black text-yellow-400 font-mono">0</div>
+                    </div>
+                    <div class="bg-pink-900/20 p-4 rounded-xl border border-pink-700/30 text-center backdrop-blur-sm">
+                        <div class="text-pink-500 text-xs uppercase font-bold tracking-wider mb-1">已簽退</div>
+                        <div id="portal-out-count" class="text-2xl font-black text-pink-400 font-mono">0</div>
+                    </div>
+                    <div class="bg-green-900/20 p-4 rounded-xl border border-green-700/30 text-center backdrop-blur-sm">
+                        <div class="text-neon-green text-xs uppercase font-bold tracking-wider mb-1">完成全程</div>
+                        <div id="portal-done-count" class="text-2xl font-black text-neon-green font-mono">0</div>
+                    </div>
+                    <div class="bg-red-900/20 p-4 rounded-xl border border-red-700/30 text-center backdrop-blur-sm col-span-2 md:col-span-1">
+                        <div class="text-red-500 text-xs uppercase font-bold tracking-wider mb-1">未完成</div>
+                        <div id="portal-undone-count" class="text-2xl font-black text-red-400 font-mono">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 列表 -->
+            <div class="glass-panel rounded-xl overflow-hidden shadow-2xl">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left tech-table">
+                        <thead>
+                            <tr>
+                                <th class="px-6 py-4 w-20 text-center">#</th>
+                                <th class="px-6 py-4">學員姓名</th>
+                                <th class="px-6 py-4 text-center">狀態</th>
+                            </tr>
+                        </thead>
+                        <tbody id="portal-student-list" class="text-gray-300">
+                            <!-- 學員列表 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+                <button onclick="router.navigate('check-in')" class="group relative bg-gray-900 border border-neon-green/50 text-white font-bold py-6 rounded-2xl overflow-hidden hover:border-neon-green transition shadow-[0_0_20px_rgba(10,255,0,0.1)] hover:shadow-[0_0_30px_rgba(10,255,0,0.3)]">
+                    <div class="absolute inset-0 bg-neon-green/10 transform -skew-x-12 translate-x-full group-hover:translate-x-0 transition duration-500"></div>
+                    <div class="relative z-10 flex flex-col items-center">
+                        <i class="fa-solid fa-sign-in-alt text-3xl mb-2 text-neon-green group-hover:scale-110 transition"></i>
+                        <span class="text-xl tracking-widest">進入簽到頁面</span>
+                    </div>
+                </button>
+                <button onclick="router.navigate('check-out')" class="group relative bg-gray-900 border border-neon-pink/50 text-white font-bold py-6 rounded-2xl overflow-hidden hover:border-neon-pink transition shadow-[0_0_20px_rgba(255,0,255,0.1)] hover:shadow-[0_0_30px_rgba(255,0,255,0.3)]">
+                    <div class="absolute inset-0 bg-neon-pink/10 transform -skew-x-12 translate-x-full group-hover:translate-x-0 transition duration-500"></div>
+                    <div class="relative z-10 flex flex-col items-center">
+                        <i class="fa-solid fa-sign-out-alt text-3xl mb-2 text-neon-pink group-hover:scale-110 transition"></i>
+                        <span class="text-xl tracking-widest">進入簽退頁面</span>
+                    </div>
+                </button>
+            </div>
+        </div>
+
+        <!-- 4. 簽到頁面 (Check In) -->
+        <div id="view-check-in" class="view-section hidden flex flex-col h-[calc(100vh-120px)]">
+            <div class="glass-panel p-4 rounded-t-xl border-b-0 flex flex-col md:flex-row justify-between items-center gap-4 mb-1">
+                <div class="flex items-center">
+                    <div class="w-10 h-10 rounded-full bg-neon-green/20 flex items-center justify-center mr-3 border border-neon-green/50">
+                        <i class="fa-solid fa-user-check text-neon-green"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-xl font-bold text-white tracking-wide">簽到作業</h2>
+                        <p class="text-xs text-gray-400 font-mono mt-0.5" id="checkin-header-info">Event Info</p>
+                    </div>
+                </div>
+                
+                <div class="flex items-center space-x-2 text-sm bg-black/40 px-4 py-2 rounded-full border border-gray-700">
+                    <div class="flex flex-col items-center px-2">
+                        <span class="text-[10px] text-gray-500 uppercase">應到</span>
+                        <b id="checkin-stat-total" class="text-white">0</b>
+                    </div>
+                    <div class="w-px h-6 bg-gray-700"></div>
+                    <div class="flex flex-col items-center px-2">
+                        <span class="text-[10px] text-neon-green uppercase">實到</span>
+                        <b id="checkin-stat-actual" class="text-neon-green">0</b>
+                    </div>
+                    <div class="w-px h-6 bg-gray-700"></div>
+                    <div class="flex flex-col items-center px-2">
+                        <span class="text-[10px] text-red-400 uppercase">未到</span>
+                        <b id="checkin-stat-missing" class="text-red-400">0</b>
+                    </div>
+                </div>
+
+                <button onclick="router.navigate('check-out')" class="text-sm bg-gray-800 hover:bg-neon-pink/20 text-gray-300 hover:text-neon-pink border border-gray-600 hover:border-neon-pink px-4 py-2 rounded-lg transition flex items-center">
+                    前往簽退 <i class="fa-solid fa-arrow-right ml-2"></i>
+                </button>
+            </div>
+            
+            <div class="flex-grow overflow-auto glass-panel rounded-b-xl border-t-0 shadow-2xl relative">
+                <table class="w-full text-left tech-table relative">
+                    <thead class="sticky top-0 z-20 shadow-lg">
+                        <tr>
+                            <th class="px-6 py-4 w-20 text-center font-mono text-white/70">#</th>
+                            <th class="px-6 py-4">學員姓名 <span class="text-xs font-normal text-gray-500 ml-2">(點擊顯示QR)</span></th>
+                            <th class="px-6 py-4 text-center">簽到時間</th>
+                        </tr>
+                    </thead>
+                    <tbody id="checkin-list" class="text-gray-300">
+                        <!-- 生成 -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 5. 簽退頁面 (Check Out) -->
+        <div id="view-check-out" class="view-section hidden flex flex-col h-[calc(100vh-120px)]">
+            <div class="glass-panel p-4 rounded-t-xl border-b-0 flex flex-col md:flex-row justify-between items-center gap-4 mb-1">
+                <button onclick="router.navigate('check-in')" class="order-2 md:order-1 text-sm bg-gray-800 hover:bg-neon-green/20 text-gray-300 hover:text-neon-green border border-gray-600 hover:border-neon-green px-4 py-2 rounded-lg transition flex items-center">
+                    <i class="fa-solid fa-arrow-left mr-2"></i> 返回簽到
+                </button>
+
+                <div class="order-1 md:order-2 flex items-center">
+                     <div class="w-10 h-10 rounded-full bg-neon-pink/20 flex items-center justify-center mr-3 border border-neon-pink/50">
+                        <i class="fa-solid fa-user-clock text-neon-pink"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-xl font-bold text-white tracking-wide">簽退作業</h2>
+                        <div class="flex items-center gap-3 mt-0.5">
+                            <p class="text-xs text-gray-400 font-mono" id="checkout-header-info">Event Info</p>
+                            <div class="flex space-x-2 text-[10px]">
+                                <span class="bg-gray-800 px-2 py-0.5 rounded text-gray-400 border border-gray-700">應退: <b id="checkout-stat-total" class="text-white">0</b></span>
+                                <span class="bg-pink-900/30 px-2 py-0.5 rounded text-neon-pink border border-pink-900">實退: <b id="checkout-stat-actual">0</b></span>
+                                <!-- 補回漏掉的未退顯示 -->
+                                <span class="bg-red-900/30 px-2 py-0.5 rounded text-red-400 border border-red-900">未退: <b id="checkout-stat-missing">0</b></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <button onclick="eventManager.completeEvent()" class="order-3 bg-gradient-to-r from-gray-700 to-gray-600 hover:from-green-600 hover:to-green-500 text-white px-5 py-2 rounded-lg shadow-lg text-sm font-bold transition flex items-center">
+                    活動完成 <i class="fa-solid fa-check-circle ml-2"></i>
+                </button>
+            </div>
+            
+            <div class="flex-grow overflow-auto glass-panel rounded-b-xl border-t-0 shadow-2xl relative">
+                <table class="w-full text-left tech-table relative">
+                    <thead class="sticky top-0 z-20 shadow-lg">
+                        <tr>
+                            <th class="px-6 py-4 w-20 text-center font-mono text-white/70">#</th>
+                            <th class="px-6 py-4">學員姓名 <span class="text-xs font-normal text-gray-500 ml-2">(點擊顯示QR)</span></th>
+                            <th class="px-6 py-4 text-center">簽退時間</th>
+                        </tr>
+                    </thead>
+                    <tbody id="checkout-list" class="text-gray-300">
+                        <!-- 生成 -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 6. 活動完成/報表 (Report) -->
+        <div id="view-report" class="view-section hidden space-y-6">
+            <div class="flex justify-between items-center">
+                <button onclick="router.navigate('management')" class="text-gray-400 hover:text-white transition flex items-center">
+                    <div class="w-8 h-8 rounded-full bg-gray-800 flex items-center justify-center mr-2">
+                        <i class="fa-solid fa-arrow-left"></i>
+                    </div>
+                    回管理列表
+                </button>
+                <button onclick="eventManager.exportReport()" class="bg-green-600 hover:bg-green-500 text-white px-6 py-2 rounded-lg font-bold shadow-[0_0_15px_rgba(0,255,0,0.3)] hover:shadow-[0_0_25px_rgba(0,255,0,0.5)] transition flex items-center">
+                    <i class="fa-solid fa-file-export mr-2"></i> 匯出記錄 (Excel)
+                </button>
+            </div>
+
+            <div class="glass-panel p-8 rounded-2xl text-center border-t-4 border-neon-purple shadow-2xl">
+                <h2 id="report-event-name" class="text-3xl font-bold text-white mb-2 neon-text-pink">活動名稱</h2>
+                <p id="report-event-date" class="text-gray-400 mb-8 font-mono">YYYY-MM-DD</p>
+                
+                <!-- 報表摘要 -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-6 max-w-4xl mx-auto">
+                     <div class="bg-black/40 p-4 rounded-xl border border-gray-700">
+                        <div class="text-gray-500 text-xs uppercase font-bold tracking-wider mb-2">總參與人數</div>
+                        <div id="report-stat-total" class="text-3xl font-black text-white font-mono">0</div>
+                     </div>
+                     <div class="bg-green-900/20 p-4 rounded-xl border border-green-700/50">
+                        <div class="text-green-500 text-xs uppercase font-bold tracking-wider mb-2">完成全程</div>
+                        <div id="report-stat-complete" class="text-3xl font-black text-neon-green font-mono">0</div>
+                     </div>
+                     <div class="bg-red-900/20 p-4 rounded-xl border border-red-700/50">
+                        <div class="text-red-500 text-xs uppercase font-bold tracking-wider mb-2">缺席/未完成</div>
+                        <div id="report-stat-incomplete" class="text-3xl font-black text-red-500 font-mono">0</div>
+                     </div>
+                     <div class="bg-blue-900/20 p-4 rounded-xl border border-blue-700/50">
+                        <div class="text-blue-400 text-xs uppercase font-bold tracking-wider mb-2">完成率</div>
+                        <div id="report-stat-rate" class="text-3xl font-black text-neon-blue font-mono">0%</div>
+                     </div>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-xl overflow-hidden shadow-2xl">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left tech-table">
+                        <thead>
+                            <tr>
+                                <th class="px-6 py-4 text-center">#</th>
+                                <th class="px-6 py-4">姓名</th>
+                                <th class="px-6 py-4 text-center">簽到時間</th>
+                                <th class="px-6 py-4 text-center">簽退時間</th>
+                                <th class="px-6 py-4 text-center">是否出席</th>
+                            </tr>
+                        </thead>
+                        <tbody id="report-list" class="text-gray-300">
+                            <!-- 報表內容 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 7. 學員手機端操作頁面 (Student Action) -->
+        <div id="view-student-action" class="view-section hidden h-full flex flex-col items-center justify-center pt-20 px-4">
+             <div class="glass-panel p-10 rounded-3xl w-full max-w-md text-center border-t-4 border-neon-blue space-y-8 shadow-[0_0_50px_rgba(0,243,255,0.2)]">
+                <div class="w-24 h-24 mx-auto rounded-full bg-neon-blue/10 flex items-center justify-center border border-neon-blue/30 shadow-[0_0_20px_rgba(0,243,255,0.3)]">
+                    <i class="fa-solid fa-user-check text-5xl text-neon-blue"></i>
+                </div>
+                
+                <div>
+                    <h2 id="sa-event-name" class="text-2xl font-bold text-white mb-2">活動名稱</h2>
+                    <p id="sa-event-date" class="text-neon-blue font-mono text-sm bg-neon-blue/10 px-3 py-1 rounded-full inline-block">2023-01-01</p>
+                </div>
+                
+                <div class="text-left bg-black/40 p-6 rounded-2xl border border-gray-700">
+                    <p class="text-gray-500 text-xs uppercase font-bold mb-1">學員姓名</p>
+                    <p id="sa-student-name" class="text-3xl font-black text-white">王小明</p>
+                </div>
+
+                <div id="sa-action-area" class="pt-4">
+                    <!-- 按鈕動態插入 -->
+                </div>
+                <div id="sa-message" class="hidden p-4 rounded-xl bg-green-900/40 text-green-300 border border-green-500/30 mt-4 flex items-center justify-center font-bold">
+                    <i class="fa-solid fa-circle-check mr-2 text-xl"></i>
+                    <span>操作成功！</span>
+                </div>
+             </div>
+        </div>
+
+    </main>
+
+    <!-- ================= Modals ================= -->
+
+    <!-- QR Code Modal -->
+    <div id="modal-qr" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm hidden transition-opacity duration-300" onclick="if(event.target===this) this.classList.add('hidden')">
+        <div class="bg-[#1a1a2e] p-8 rounded-3xl max-w-sm w-full text-center space-y-6 border border-neon-blue/30 shadow-[0_0_40px_rgba(0,243,255,0.2)]">
+            <div>
+                <h3 class="text-gray-400 font-bold text-sm uppercase tracking-widest mb-2">學員掃碼區</h3>
+                <p id="qr-student-name" class="text-white font-black text-3xl neon-text">王小明</p>
+            </div>
+            
+            <div class="bg-white p-4 rounded-xl inline-block shadow-lg">
+                <div id="qrcode-container"></div>
+            </div>
+
+            <p id="qr-warning" class="hidden text-xs text-red-400 font-bold bg-red-900/30 p-2 rounded border border-red-500/30">
+                注意：預覽模式 (Blob URL) 下的 QR Code 無法被手機掃描。
+            </p>
+            
+            <div>
+                <p class="text-sm text-gray-400 mb-4">請掃描 QR Code 進行 <span id="qr-action-type" class="text-neon-blue font-bold">簽到</span></p>
+                <button onclick="document.getElementById('modal-qr').classList.add('hidden')" class="w-full bg-gray-800 text-white py-3 rounded-xl hover:bg-gray-700 transition font-bold border border-gray-700">
+                    關閉視窗
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Help Modal -->
+    <div id="modal-help" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm hidden">
+        <div class="glass-panel p-8 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-6 border border-gray-700 shadow-2xl">
+            <h3 class="text-2xl font-bold text-neon-blue flex items-center">
+                <i class="fa-solid fa-circle-info mr-3"></i>如何設定 Firebase
+            </h3>
+            <ol class="list-decimal list-inside space-y-4 text-gray-300 text-sm leading-relaxed">
+                <li>前往 <a href="https://console.firebase.google.com/" target="_blank" class="text-neon-blue hover:text-white underline font-bold">Firebase Console</a>。</li>
+                <li>建立一個新專案 (或選擇現有專案)。</li>
+                <li>在左側選單進入 <strong>Build > Firestore Database</strong>，建立資料庫並設定為 <strong>Test Mode (測試模式)</strong>。</li>
+                <li>點擊專案總覽旁的齒輪圖示 > <strong>Project settings (專案設定)</strong>。</li>
+                <li>在下方 "Your apps" 區塊，點擊 <strong>&lt;/&gt; (Web)</strong> 圖示註冊應用程式。</li>
+                <li class="bg-black/30 p-3 rounded border border-gray-700 font-mono text-xs text-green-400">
+                    複製 const firebaseConfig = { ... }; 中的大括號內容。
+                </li>
+                <li>回到本系統，點擊「設定 Firebase 連線」並貼上。</li>
+            </ol>
+            <div class="bg-yellow-900/20 p-4 rounded-lg text-sm text-yellow-200 border border-yellow-700/50 flex items-start">
+                <i class="fa-solid fa-triangle-exclamation mt-1 mr-3"></i>
+                注意：為了讓學員能掃碼簽到，您必須在 Authentication 開啟 <strong>Anonymous (匿名)</strong> 登入，並在 Firestore Rules 允許寫入。
+            </div>
+            <button onclick="document.getElementById('modal-help').classList.add('hidden')" class="w-full bg-neon-blue text-black font-bold py-3 rounded-xl hover:bg-cyan-300 transition">我知道了</button>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="modal-settings" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm hidden">
+        <div class="glass-panel p-8 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto space-y-6 border border-gray-700 shadow-2xl">
+            <div class="flex justify-between items-center">
+                <h3 class="text-2xl font-bold text-white"><i class="fa-solid fa-sliders mr-3"></i>系統設定</h3>
+                <button onclick="document.getElementById('modal-settings').classList.add('hidden')" class="text-gray-500 hover:text-white text-2xl transition"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            
+            <div class="space-y-3">
+                <label class="block text-sm font-bold text-neon-blue uppercase tracking-wider">貼上 Firebase 設定</label>
+                <div class="relative">
+                    <textarea id="config-input" class="w-full h-48 bg-black/50 border border-gray-600 rounded-xl p-4 text-xs font-mono text-green-400 focus:border-neon-blue focus:ring-1 focus:ring-neon-blue outline-none transition leading-relaxed" placeholder='apiKey: "AIza...",&#10;authDomain: "...",&#10;projectId: "...",&#10;...'></textarea>
+                    <div class="absolute top-2 right-2 text-xs text-gray-500 select-none">Config Object</div>
+                </div>
+                <button onclick="configManager.saveConfigFromUI()" class="w-full bg-gradient-to-r from-neon-pink to-purple-600 text-white font-bold py-3 rounded-xl hover:from-pink-400 hover:to-purple-500 transition shadow-lg">
+                    <i class="fa-solid fa-save mr-2"></i>儲存並連線
+                </button>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <div class="space-y-3">
+                <label class="block text-sm font-bold text-neon-green uppercase tracking-wider">分享設定連結 (產生 QR Code)</label>
+                <p class="text-xs text-gray-400">將目前的 Firebase 設定打包成網址，方便在其他裝置(手機)開啟本系統。</p>
+                <div class="flex space-x-3">
+                    <button onclick="configManager.generateShareLink()" class="flex-1 bg-gray-700 text-white py-3 rounded-xl hover:bg-gray-600 text-sm font-bold transition">產生分享連結</button>
+                    <button onclick="configManager.clearConfig()" class="px-6 bg-red-900/30 text-red-400 border border-red-800 py-3 rounded-xl hover:bg-red-900/50 text-sm font-bold transition">清除設定</button>
+                </div>
+                <div id="share-result" class="hidden space-y-4 mt-4 bg-black/40 p-6 rounded-xl border border-gray-700 text-center">
+                    <div id="share-qrcode" class="flex justify-center bg-white p-3 rounded-lg w-fit mx-auto shadow-lg"></div>
+                    <div>
+                        <p class="text-xs break-all text-gray-500 mb-2 font-mono bg-black/30 p-2 rounded" id="share-url"></p>
+                        <button onclick="configManager.copyShareLink()" class="text-xs text-neon-blue hover:text-white underline font-bold">複製連結</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Login Modal -->
+    <div id="modal-admin" class="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-sm hidden">
+        <div class="glass-panel p-8 rounded-2xl max-w-sm w-full space-y-6 border border-neon-blue shadow-[0_0_50px_rgba(0,243,255,0.15)] text-center relative overflow-hidden">
+            <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-neon-blue to-transparent"></div>
+            
+            <div>
+                <div class="w-16 h-16 mx-auto bg-neon-blue/10 rounded-full flex items-center justify-center mb-4 border border-neon-blue/30">
+                    <i class="fa-solid fa-shield-halved text-2xl text-neon-blue"></i>
+                </div>
+                <h3 class="text-xl font-bold text-white">管理員驗證</h3>
+            </div>
+            
+            <div class="space-y-3">
+                <input type="password" id="admin-pwd-input" class="w-full bg-black/50 border border-gray-600 rounded-xl p-4 text-white text-center focus:border-neon-blue focus:ring-1 focus:ring-neon-blue outline-none transition tracking-widest text-lg placeholder-gray-600" placeholder="PASSWORD" onkeydown="if(event.key === 'Enter') ui.verifyAdmin()">
+                <p class="text-xs text-gray-500">預設密碼: admin</p>
+            </div>
+            
+            <div class="flex space-x-3">
+                <button onclick="document.getElementById('modal-admin').classList.add('hidden')" class="flex-1 bg-transparent border border-gray-600 text-gray-400 py-3 rounded-xl hover:bg-gray-800 hover:text-white transition">取消</button>
+                <button onclick="ui.verifyAdmin()" class="flex-1 bg-neon-blue text-black font-bold py-3 rounded-xl hover:bg-cyan-300 transition shadow-lg">確認</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= Logic Script (保持不變) ================= -->
+    <script type="module">
+        // Import Firebase SDKs from CDN
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, getDoc, getDocs, doc, updateDoc, onSnapshot, query, orderBy, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js";
+
+        // Global State
+        const state = {
+            db: null,
+            auth: null,
+            currentEvent: null,
+            unsubscribeEvent: null // listener cleaner
+        };
+
+        // DOM Helper
+        const $ = (id) => document.getElementById(id);
+
+        /* ==================== 1. Config & Auth Manager ==================== */
+        const configManager = {
+            // 預設寫死設定 (Demo 用)
+            defaultConfig: {
+                apiKey: "AIzaSyB1RBBBljVOWDxmYyMG295fvJFqMrkJIhY",
+  authDomain: "online-check-in-out.firebaseapp.com",
+  projectId: "online-check-in-out",
+  storageBucket: "online-check-in-out.firebasestorage.app",
+  messagingSenderId: "308024848908",
+  appId: "1:308024848908:web:8416e5c045e50901507429",
+  measurementId: "G-0EPGKWPY3R"
+            },
+
+            // Helper to compress config
+            compressConfig: function(c) {
+                const arr = [c.apiKey, c.authDomain, c.projectId, c.storageBucket, c.messagingSenderId, c.appId];
+                return btoa(JSON.stringify(arr));
+            },
+
+            // Helper to decompress config
+            decompressConfig: function(str) {
+                try {
+                    const decoded = atob(str);
+                    const parsed = JSON.parse(decoded);
+                    if (Array.isArray(parsed)) {
+                        return {
+                            apiKey: parsed[0],
+                            authDomain: parsed[1],
+                            projectId: parsed[2],
+                            storageBucket: parsed[3],
+                            messagingSenderId: parsed[4],
+                            appId: parsed[5]
+                        };
+                    }
+                    return parsed;
+                } catch (e) {
+                    console.error("Config decode failed", e);
+                    return null;
+                }
+            },
+
+            // Helper to check environment
+            getBaseUrl: function() {
+                const url = window.location.href.split('?')[0];
+                if (url.startsWith('blob:')) {
+                    alert("【環境警告】預覽模式下 QR Code 無法被手機掃描。請部署至正式網頁空間。");
+                    return url;
+                }
+                return url;
+            },
+
+            init: async function() {
+                const urlParams = new URLSearchParams(window.location.search);
+                const configParam = urlParams.get('config');
+
+                if (configParam) {
+                    try {
+                        const configObj = this.decompressConfig(configParam);
+                        if (configObj) {
+                            localStorage.setItem('firebaseConfig', JSON.stringify(configObj));
+                            console.log("Config loaded from URL");
+                            const newUrl = window.location.protocol + "//" + window.location.host + window.location.pathname + window.location.hash; 
+                            if(!urlParams.get('mode')) {
+                                window.history.replaceState({ path: newUrl }, '', newUrl);
+                            }
+                        }
+                    } catch (e) { console.error(e); }
+                }
+
+                const storedConfig = localStorage.getItem('firebaseConfig');
+                let finalConfig = null;
+
+                if (storedConfig) {
+                    finalConfig = JSON.parse(storedConfig);
+                } else if (this.defaultConfig.apiKey !== "demo") {
+                    finalConfig = this.defaultConfig;
+                }
+
+                if (finalConfig && finalConfig.apiKey !== "demo") {
+                    await this.connectFirebase(finalConfig);
+                } else {
+                    $('view-setup-guide').classList.remove('hidden');
+                    $('main-nav').classList.add('hidden');
+                }
+            },
+
+            connectFirebase: async function(config) {
+                $('global-loader').classList.remove('hidden');
+                try {
+                    const app = initializeApp(config);
+                    state.db = getFirestore(app);
+                    state.auth = getAuth(app);
+                    await signInAnonymously(state.auth);
+                    console.log("Firebase Connected");
+
+                    $('view-setup-guide').classList.add('hidden');
+                    $('main-nav').classList.remove('hidden');
+                    
+                    const urlParams = new URLSearchParams(window.location.search);
+                    if (urlParams.get('mode') === 'student') {
+                        router.initStudentMode(urlParams);
+                    } else {
+                        router.navigate('dashboard');
+                    }
+
+                } catch (error) {
+                    console.error("Firebase Init Error", error);
+                    alert("Firebase 連線失敗: " + error.message);
+                    this.showSettings();
+                } finally {
+                    $('global-loader').classList.add('hidden');
+                }
+            },
+
+            showSettings: function() {
+                $('modal-settings').classList.remove('hidden');
+                const stored = localStorage.getItem('firebaseConfig');
+                if (stored) {
+                    const c = JSON.parse(stored);
+                    let text = `apiKey: "${c.apiKey}",\nauthDomain: "${c.authDomain}",\nprojectId: "${c.projectId}",\nstorageBucket: "${c.storageBucket}",\nmessagingSenderId: "${c.messagingSenderId}",\nappId: "${c.appId}"`;
+                    $('config-input').value = text;
+                }
+            },
+
+            saveConfigFromUI: function() {
+                const text = $('config-input').value;
+                const parse = (key) => {
+                    const match = text.match(new RegExp(`${key}\\s*:\\s*["']([^"']+)["']`));
+                    return match ? match[1] : null;
+                };
+
+                const config = {
+                    apiKey: parse('apiKey'),
+                    authDomain: parse('authDomain'),
+                    projectId: parse('projectId'),
+                    storageBucket: parse('storageBucket'),
+                    messagingSenderId: parse('messagingSenderId'),
+                    appId: parse('appId')
+                };
+
+                if (!config.apiKey || !config.projectId) {
+                    alert("解析失敗");
+                    return;
+                }
+
+                localStorage.setItem('firebaseConfig', JSON.stringify(config));
+                location.reload();
+            },
+
+            clearConfig: function() {
+                if(confirm("確定要清除設定嗎？")) {
+                    localStorage.removeItem('firebaseConfig');
+                    location.reload();
+                }
+            },
+
+            generateShareLink: function() {
+                const stored = localStorage.getItem('firebaseConfig');
+                if (!stored) { alert("無設定"); return; }
+                const c = JSON.parse(stored);
+                const base64 = this.compressConfig(c);
+                const baseUrl = this.getBaseUrl();
+                const shareUrl = `${baseUrl}?config=${base64}`;
+                
+                $('share-url').textContent = shareUrl;
+                $('share-result').classList.remove('hidden');
+                $('share-qrcode').innerHTML = "";
+                new QRCode($('share-qrcode'), {
+                    text: shareUrl, width: 128, height: 128, correctLevel : QRCode.CorrectLevel.L
+                });
+            },
+
+            copyShareLink: function() {
+                const url = $('share-url').textContent;
+                navigator.clipboard.writeText(url).then(() => alert("已複製"));
+            }
+        };
+        window.configManager = configManager;
+
+        /* ==================== 2. Router & View Manager ==================== */
+        const router = {
+            currentView: '',
+            navigate: function(viewId) {
+                document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+                if (state.unsubscribeEvent && !['check-in', 'check-out', 'event-detail'].includes(viewId)) {
+                    state.unsubscribeEvent();
+                    state.unsubscribeEvent = null;
+                }
+                const target = $(`view-${viewId}`);
+                if (target) target.classList.remove('hidden');
+                this.currentView = viewId;
+
+                if (viewId === 'dashboard') eventManager.loadActiveEvents();
+                if (viewId === 'management') eventManager.loadHistoryEvents();
+            },
+            back: function() { this.navigate('dashboard'); },
+            initStudentMode: async function(params) {
+                $('main-nav').classList.add('hidden');
+                $('view-student-action').classList.remove('hidden');
+                const eventId = params.get('eid');
+                const studentId = params.get('sid');
+                const action = params.get('act');
+                if(!eventId || !studentId) { alert("參數錯誤"); return; }
+                await studentManager.loadActionPage(eventId, studentId, action);
+            }
+        };
+        window.router = router;
+
+        /* ==================== 3. UI Helper ==================== */
+        const ui = {
+            toggleManageTab: function(tab) {
+                if (tab === 'create') {
+                    $('manage-create').classList.remove('hidden');
+                    $('manage-history').classList.add('hidden');
+                    $('tab-create').classList.add('text-neon-blue', 'border-neon-blue');
+                    $('tab-create').classList.remove('text-gray-400', 'border-transparent');
+                    $('tab-history').classList.remove('text-neon-blue', 'border-neon-blue');
+                    $('tab-history').classList.add('text-gray-400', 'border-transparent');
+                } else {
+                    $('manage-create').classList.add('hidden');
+                    $('manage-history').classList.remove('hidden');
+                    $('tab-history').classList.add('text-neon-blue', 'border-neon-blue');
+                    $('tab-history').classList.remove('text-gray-400', 'border-transparent');
+                    $('tab-create').classList.remove('text-neon-blue', 'border-neon-blue');
+                    $('tab-create').classList.add('text-gray-400', 'border-transparent');
+                    eventManager.loadHistoryEvents();
+                }
+            },
+            checkAdminAndNavigate: function() {
+                const input = $('admin-pwd-input');
+                if(input) {
+                    input.value = '';
+                    $('modal-admin').classList.remove('hidden');
+                    setTimeout(() => input.focus(), 100);
+                }
+            },
+            verifyAdmin: function() {
+                const pwd = $('admin-pwd-input').value;
+                if (pwd === "admin") {
+                    $('modal-admin').classList.add('hidden');
+                    router.navigate('management');
+                    // Reset tab
+                    ui.toggleManageTab('create');
+                } else {
+                    alert("密碼錯誤");
+                    $('admin-pwd-input').value = '';
+                    $('admin-pwd-input').focus();
+                }
+            }
+        };
+        window.ui = ui;
+
+        /* ==================== 4. Event Manager Logic ==================== */
+        const eventManager = {
+            handleExcelUpload: function(input) {
+                const file = input.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const json = XLSX.utils.sheet_to_json(firstSheet, {header: 1});
+                    let names = [];
+                    json.forEach((row, idx) => {
+                         if (idx === 0 && typeof row[0] === 'string' && row[0].includes("姓名")) return;
+                         if (row[0]) names.push(row[0]);
+                    });
+                    $('new-event-students').value = names.join('\n');
+                };
+                reader.readAsArrayBuffer(file);
+            },
+
+            createEvent: async function() {
+                const name = $('new-event-name').value.trim();
+                const date = $('new-event-date').value;
+                const studentText = $('new-event-students').value.trim();
+
+                if (!name || !date || !studentText) {
+                    alert("請填寫完整資訊");
+                    return;
+                }
+
+                $('global-loader').classList.remove('hidden');
+                
+                try {
+                    const names = studentText.split('\n').map(n => n.trim()).filter(n => n);
+                    const participants = names.map((n, idx) => ({
+                        id: 's' + (idx + 1),
+                        serial: idx + 1,
+                        name: n,
+                        checkInTime: null,
+                        checkOutTime: null
+                    }));
+
+                    await addDoc(collection(state.db, "events"), {
+                        eventName: name,
+                        eventDate: date,
+                        participants: participants,
+                        createdAt: serverTimestamp(),
+                        active: true
+                    });
+
+                    alert("建立成功！");
+                    $('new-event-name').value = '';
+                    $('new-event-students').value = '';
+                    ui.toggleManageTab('history');
+                } catch (e) {
+                    alert("建立失敗: " + e.message);
+                } finally {
+                    $('global-loader').classList.add('hidden');
+                }
+            },
+
+            loadActiveEvents: async function() {
+                const list = $('active-events-list');
+                const statsEl = $('dashboard-stats');
+                list.innerHTML = '<div class="text-gray-500 animate-pulse col-span-3 text-center">Loading...</div>';
+                
+                try {
+                    const q = query(collection(state.db, "events"), orderBy("eventDate", "desc"));
+                    const snapshot = await getDocs(q);
+                    
+                    list.innerHTML = '';
+                    const today = new Date().toISOString().split('T')[0];
+                    let activeCount = 0;
+
+                    snapshot.forEach(docSnap => {
+                        const data = docSnap.data();
+                        if (data.eventDate >= today) {
+                            activeCount++;
+                            const count = data.participants ? data.participants.length : 0;
+                            const el = document.createElement('div');
+                            el.className = 'glass-panel p-6 rounded-2xl border-l-4 border-neon-blue hover:border-neon-green transition cursor-pointer group hover:-translate-y-1 duration-300 relative overflow-hidden';
+                            el.onclick = () => this.openEventPortal(docSnap.id, data);
+                            el.innerHTML = `
+                                <div class="absolute right-0 top-0 w-24 h-24 bg-gradient-to-br from-neon-blue/10 to-transparent rounded-bl-full -mr-4 -mt-4 transition group-hover:from-neon-green/20"></div>
+                                <div class="relative z-10">
+                                    <h3 class="text-xl font-bold text-white group-hover:text-neon-green transition mb-2 line-clamp-1">${data.eventName}</h3>
+                                    <div class="flex justify-between items-center text-sm">
+                                        <span class="bg-black/30 px-3 py-1 rounded-full text-neon-blue border border-neon-blue/30 font-mono">${data.eventDate}</span>
+                                        <span class="text-gray-400 group-hover:text-white transition">
+                                            <i class="fa-solid fa-users mr-1"></i> ${count}
+                                        </span>
+                                    </div>
+                                </div>
+                            `;
+                            list.appendChild(el);
+                        }
+                    });
+
+                    statsEl.textContent = `${activeCount}`;
+                    if (list.innerHTML === '') list.innerHTML = '<p class="text-gray-500 col-span-3 text-center py-10">目前無辦理中活動</p>';
+
+                } catch (e) { list.innerHTML = `<p class="text-red-500">Error: ${e.message}</p>`; }
+            },
+
+            loadHistoryEvents: async function() {
+                const list = $('history-list');
+                const statsEl = $('history-stats');
+                list.innerHTML = '<div class="text-center text-gray-500">Loading...</div>';
+                
+                const q = query(collection(state.db, "events"), orderBy("eventDate", "desc"));
+                const snapshot = await getDocs(q);
+                
+                list.innerHTML = '';
+                statsEl.textContent = `共 ${snapshot.size} 筆`;
+
+                snapshot.forEach(docSnap => {
+                    const data = docSnap.data();
+                    const el = document.createElement('div');
+                    el.className = 'glass-panel p-4 rounded-xl flex justify-between items-center cursor-pointer hover:bg-white/5 transition border-l-4 border-gray-600 hover:border-neon-pink group';
+                    el.onclick = () => this.openReport(docSnap.id, data);
+                    el.innerHTML = `
+                        <div class="flex items-center space-x-4">
+                            <span class="font-mono text-neon-blue text-sm bg-black/30 px-2 py-1 rounded">${data.eventDate}</span>
+                            <span class="text-white font-bold group-hover:text-neon-pink transition">${data.eventName}</span>
+                        </div>
+                        <div class="flex items-center text-gray-500 text-sm">
+                            <span class="mr-3"><i class="fa-solid fa-user-group mr-1"></i>${data.participants?.length || 0}</span>
+                            <i class="fa-solid fa-chevron-right group-hover:translate-x-1 transition"></i>
+                        </div>
+                    `;
+                    list.appendChild(el);
+                });
+            },
+
+            openEventPortal: function(eventId, initialData) {
+                state.currentEventId = eventId;
+                $('portal-event-name').textContent = initialData.eventName;
+                $('portal-event-date').textContent = initialData.eventDate;
+                $('checkin-header-info').textContent = `${initialData.eventDate} ${initialData.eventName}`;
+                $('checkout-header-info').textContent = `${initialData.eventDate} ${initialData.eventName}`;
+
+                router.navigate('event-detail');
+
+                if (state.unsubscribeEvent) state.unsubscribeEvent();
+                state.unsubscribeEvent = onSnapshot(doc(state.db, "events", eventId), (doc) => {
+                    const data = doc.data();
+                    state.currentEventData = data;
+                    this.renderStudentLists(data);
+                });
+            },
+
+            renderStudentLists: function(data) {
+                const parts = data.participants || [];
+                const total = parts.length;
+                const inCount = parts.filter(p => p.checkInTime).length;
+                const outCount = parts.filter(p => p.checkOutTime).length;
+                const completeCount = parts.filter(p => p.checkInTime && p.checkOutTime).length;
+                const incompleteCount = total - completeCount;
+                
+                // Helper to safely set text content
+                const safeSetText = (id, text) => {
+                    const el = $(id);
+                    if (el) el.textContent = text;
+                };
+
+                safeSetText('portal-count', total);
+                safeSetText('portal-in-count', inCount);
+                safeSetText('portal-out-count', outCount);
+                safeSetText('portal-done-count', completeCount);
+                safeSetText('portal-undone-count', incompleteCount);
+
+                const renderRow = (p, type) => {
+                    const time = type === 'in' ? p.checkInTime : p.checkOutTime;
+                    let timeStr = '-';
+                    
+                    if (time) {
+                        timeStr = new Date(time.seconds * 1000).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                    } else if (type === 'out' && p.checkInTime && !p.checkOutTime) {
+                        // 簽退頁面：已簽到但未簽退
+                        timeStr = '<span class="text-yellow-500 text-sm font-bold">尚未簽退</span>';
+                    }
+
+                    const isDone = !!time;
+                    const statusClass = isDone 
+                        ? (type === 'in' ? 'bg-neon-green/10 text-neon-green' : 'bg-neon-pink/10 text-neon-pink')
+                        : 'text-gray-400 hover:bg-white/5 cursor-pointer';
+                    const icon = isDone ? '<i class="fa-solid fa-check ml-2"></i>' : '';
+                    
+                    return `<tr class="${statusClass} transition border-b border-gray-800" onclick="eventManager.showQR('${p.id}', '${p.name}', '${type}')">
+                        <td class="px-6 py-4 font-mono text-center">${p.serial}</td>
+                        <td class="px-6 py-4 font-bold">${p.name} <i class="fa-solid fa-qrcode ml-2 text-xs opacity-30"></i></td>
+                        <td class="px-6 py-4 text-center font-mono tracking-wider">${timeStr} ${icon}</td>
+                    </tr>`;
+                };
+
+                // Portal List
+                if ($('portal-student-list')) {
+                    $('portal-student-list').innerHTML = parts.map(p => {
+                         const inDone = !!p.checkInTime;
+                         const outDone = !!p.checkOutTime;
+                         let statusHtml = '<span class="status-badge badge-gray">未到</span>';
+                         if(inDone && outDone) statusHtml = '<span class="status-badge badge-green">完成</span>';
+                         else if(inDone) statusHtml = '<span class="status-badge badge-yellow">簽到中</span>';
+
+                        return `<tr class="border-b border-gray-800 hover:bg-white/5 transition">
+                            <td class="px-6 py-4 font-mono text-center">${p.serial}</td>
+                            <td class="px-6 py-4 font-bold text-white">${p.name}</td>
+                            <td class="px-6 py-4 text-center">${statusHtml}</td>
+                        </tr>`;
+                    }).join('');
+                }
+
+                // Check In/Out Lists
+                safeSetText('checkin-stat-total', total);
+                safeSetText('checkin-stat-actual', inCount);
+                safeSetText('checkin-stat-missing', total - inCount);
+                if ($('checkin-list')) $('checkin-list').innerHTML = parts.map(p => renderRow(p, 'in')).join('');
+
+                safeSetText('checkout-stat-total', total);
+                safeSetText('checkout-stat-actual', outCount);
+                safeSetText('checkout-stat-missing', total - outCount);
+                if ($('checkout-list')) $('checkout-list').innerHTML = parts.map(p => renderRow(p, 'out')).join('');
+            },
+
+            showQR: function(studentId, studentName, actionType) {
+                $('qr-student-name').textContent = studentName;
+                $('qr-action-type').textContent = actionType === 'in' ? '簽到' : '簽退';
+                $('modal-qr').classList.remove('hidden');
+
+                let configBase64 = '';
+                const stored = localStorage.getItem('firebaseConfig');
+                if (stored) {
+                    const c = JSON.parse(stored);
+                    configBase64 = configManager.compressConfig(c);
+                }
+                
+                const baseUrl = configManager.getBaseUrl();
+                if (baseUrl.startsWith('blob:')) $('qr-warning').classList.remove('hidden');
+                else $('qr-warning').classList.add('hidden');
+
+                const qrUrl = `${baseUrl}?mode=student&eid=${state.currentEventId}&sid=${studentId}&act=${actionType}&config=${configBase64}`;
+
+                const container = $('qrcode-container');
+                container.innerHTML = '';
+                new QRCode(container, {
+                    text: qrUrl, width: 200, height: 200, colorDark : "#000000", colorLight : "#ffffff", correctLevel : QRCode.CorrectLevel.L
+                });
+            },
+
+            openReport: function(eventId, data) {
+                state.currentReportData = data;
+                $('report-event-name').textContent = data.eventName;
+                $('report-event-date').textContent = data.eventDate;
+                
+                const parts = data.participants || [];
+                const total = parts.length;
+                const complete = parts.filter(p => p.checkInTime && p.checkOutTime).length;
+                const incomplete = total - complete;
+                const rate = total > 0 ? Math.round((complete / total) * 100) : 0;
+
+                $('report-stat-total').textContent = total;
+                $('report-stat-complete').textContent = complete;
+                $('report-stat-incomplete').textContent = incomplete;
+                $('report-stat-rate').textContent = rate + '%';
+
+                $('report-list').innerHTML = parts.map(p => {
+                    const inTime = p.checkInTime ? new Date(p.checkInTime.seconds * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '-';
+                    
+                    let outTime = '-';
+                    if (p.checkOutTime) {
+                        outTime = new Date(p.checkOutTime.seconds * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+                    } else if (p.checkInTime) {
+                        // 報表頁面：已簽到但未簽退
+                        outTime = '<span class="text-yellow-500 text-xs font-bold">尚未簽退</span>';
+                    }
+
+                    const isComplete = p.checkInTime && p.checkOutTime;
+                    const statusHtml = isComplete ? '<span class="status-badge badge-green">完成</span>' : '<span class="status-badge badge-red">未完成</span>';
+
+                    return `<tr class="border-b border-gray-800 hover:bg-white/5 transition">
+                        <td class="px-6 py-4 font-mono text-center">${p.serial}</td>
+                        <td class="px-6 py-4 font-bold text-white">${p.name}</td>
+                        <td class="px-6 py-4 text-center font-mono text-gray-400">${inTime}</td>
+                        <td class="px-6 py-4 text-center font-mono text-gray-400">${outTime}</td>
+                        <td class="px-6 py-4 text-center">${statusHtml}</td>
+                    </tr>`;
+                }).join('');
+
+                router.navigate('report');
+            },
+
+            exportReport: function() {
+                const data = state.currentReportData;
+                if (!data) return;
+                const rows = [['序號', '學員姓名', '簽到時間', '簽退時間', '是否出席']];
+                data.participants.forEach(p => {
+                    const inTime = p.checkInTime ? new Date(p.checkInTime.seconds * 1000).toLocaleTimeString() : '';
+                    
+                    let outTime = '';
+                    if (p.checkOutTime) {
+                        outTime = new Date(p.checkOutTime.seconds * 1000).toLocaleTimeString();
+                    } else if (p.checkInTime) {
+                        outTime = '尚未簽退';
+                    }
+
+                    const isV = (p.checkInTime && p.checkOutTime) ? 'V' : '未到';
+                    rows.push([p.serial, p.name, inTime, outTime, isV]);
+                });
+                const ws = XLSX.utils.aoa_to_sheet(rows);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "簽到記錄");
+                XLSX.writeFile(wb, `${data.eventDate}${data.eventName}簽到簽退記錄.xlsx`);
+            },
+
+            completeEvent: function() {
+                if(!state.currentEventId) return;
+                this.openReport(state.currentEventId, state.currentEventData);
+            }
+        };
+        window.eventManager = eventManager;
+
+        /* ==================== 5. Student Action Manager ==================== */
+        const studentManager = {
+            loadActionPage: async function(eventId, studentId, action) {
+                const nameEl = $('sa-student-name');
+                const titleEl = $('sa-event-name');
+                const dateEl = $('sa-event-date');
+                const area = $('sa-action-area');
+
+                try {
+                    const docSnap = await getDoc(doc(state.db, "events", eventId));
+                    if (!docSnap.exists()) { alert("活動不存在"); return; }
+                    const data = docSnap.data();
+                    titleEl.textContent = data.eventName;
+                    dateEl.textContent = data.eventDate;
+
+                    const student = data.participants.find(p => p.id === studentId);
+                    if (!student) { alert("查無此學員"); return; }
+                    nameEl.textContent = student.name;
+
+                    const actionText = action === 'in' ? '簽到' : '簽退';
+                    const btnGradient = action === 'in' ? 'from-neon-green to-green-600' : 'from-neon-pink to-pink-600';
+                    const shadowColor = action === 'in' ? 'rgba(10,255,0,0.4)' : 'rgba(255,0,255,0.4)';
+                    
+                    const alreadyDone = (action === 'in' && student.checkInTime) || (action === 'out' && student.checkOutTime);
+                    
+                    if (alreadyDone) {
+                        area.innerHTML = `<div class="text-xl font-bold text-gray-400 bg-gray-800 p-4 rounded-xl border border-gray-600">您已經完成${actionText}了</div>`;
+                    } else {
+                        area.innerHTML = `
+                        <button onclick="studentManager.performAction('${eventId}', '${studentId}', '${action}')" 
+                                class="w-full py-5 rounded-2xl text-2xl font-black text-white transition transform hover:scale-105 active:scale-95 bg-gradient-to-r ${btnGradient} shadow-[0_0_20px_${shadowColor}]">
+                            確認${actionText}
+                        </button>`;
+                    }
+                } catch (e) { alert("載入錯誤"); }
+            },
+
+            performAction: async function(eventId, studentId, action) {
+                try {
+                    const docRef = doc(state.db, "events", eventId);
+                    const docSnap = await getDoc(docRef);
+                    const data = docSnap.data();
+                    const updatedParticipants = data.participants.map(p => {
+                        if (p.id === studentId) {
+                            if (action === 'in') p.checkInTime = Timestamp.now();
+                            if (action === 'out') p.checkOutTime = Timestamp.now();
+                        }
+                        return p;
+                    });
+                    await updateDoc(docRef, { participants: updatedParticipants });
+                    $('sa-action-area').innerHTML = '';
+                    $('sa-message').classList.remove('hidden');
+                    $('sa-message').querySelector('span').textContent = `${action==='in'?'簽到':'簽退'}成功！`;
+                } catch (e) { alert("操作失敗"); }
+            }
+        };
+        window.studentManager = studentManager;
+
+        window.addEventListener('DOMContentLoaded', () => { configManager.init(); });
+    </script>
+</body>
+</html>
